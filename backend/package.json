@@ -6,7 +6,7 @@
   "scripts": {
     "dev": "node --watch src/server.js",
     "start": "node src/server.js",
-    "test": "node --test test/obramax.test.js",
+    "test": "node --test test/*.test.js",
     "test:live": "node test/live.js"
   },
   "dependencies": {

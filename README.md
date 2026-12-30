@@ -1,57 +1,43 @@
-# Comparador de Preços — Obramax Brasília SIA (v2.0)
+# Comparador de Preços — Obramax Brasília SIA (v2.1)
 
-Frontend React/TypeScript/Vite + backend Node.js/Express, publicado como um único Web Service no Render. Nesta versão a Obramax está integrada; as colunas de concorrentes permanecem como "A integrar", sem qualquer preço fictício.
+Aplicação web React/TypeScript/Vite + Node.js/Express, publicada em um único Web Service no Render. Nesta versão o preço da Obramax é informado pela planilha; a consulta automática à API Obramax está desativada devido às restrições verificadas no Render e CORS no frontend. Nenhum preço fictício é apresentado.
 
-## Como utilizar
+## Uso
 
-1. Abra o painel e clique em **Importar planilha**. São aceitos XLSX, XLS e CSV (máximo 10 MB).
-2. Cabeçalhos: **Produto**, **Categoria** e, opcionalmente, **Preço Obramax**. A terceira coluna é uma referência manual identificada separadamente, nunca substitui uma cotação online.
-3. Informe o nome completo com marca, modelo, quantidade, peso ou dimensões. Alternativamente, informe o SKU numérico VTEX na coluna Produto (ex.: 36707).
-4. Clique em **Pesquisar preços reais**. A consulta segue linha por linha, com progresso e resultados parciais. Um erro não apaga os resultados anteriores.
-5. Confira o produto encontrado, unidade, multiplicador, horário e link. Se houver opções ambíguas, use o SKU desejado na planilha e importe novamente.
-6. Exporte o CSV com preços, status e fontes.
+1. Abra **Importar planilha**. Aceita XLSX, XLS e CSV, até 10 MB.
+2. A primeira linha deve conter três cabeçalhos: **Produto**, **Categoria**, **Preço Obramax**.
+3. Preencha o preço praticado pela Obramax Brasília SIA. Exemplos de formato: 32,99; R$ 32,99; 1.234,56; 32.99; ou célula numérica no Excel.
+4. A tabela exibe o preço importado como referência principal imediatamente, agrupado por categoria. Preços ausentes ou inválidos aparecem sem valor e são contabilizados, sem comparação.
+5. Exporte o CSV, com valores decimais brasileiros e identificação da fonte como planilha.
 
-## Conector
+Os concorrentes permanecem com indicação "A integrar". As cores de comparação continuam preparadas: verde para preço inferior à referência Obramax, vermelho para superior e neutro para igual ou ausente. Não há pesquisa automática de concorrentes nesta versão. O endpoint /api/research retorna 501, sem consultar qualquer site.
 
-Arquivo: `backend/src/services/obramax.js`. Não requer API key, conta, HAR ou cookies pessoais.
-- Consulta região pública para CEP **71200-100** e verifica o seller **lojaobramax1027**.
-- Abre sessão própria em memória e configura país, CEP e região. A região contém também Taguatinga; a confirmação do seller é feita em cada cotação.
-- Busca candidatos no catálogo público VTEX (por nome ou SKU); compara tokens de descrição, marca e medidas. Não escolhe automaticamente um SKU quando há vários candidatos elegíveis.
-- Solicita uma simulação de preço de uma unidade ao endpoint público de checkout, com seller explícito. A simulação é só consulta, não cria pedido nem compra.
-- Aceita somente preço positivo retornado para o mesmo SKU, seller Brasília SIA e disponibilidade "available". Preço informado sem estoque aparece separado.
-- Erros, limites do site ou respostas inesperadas não geram preços inventados. Nenhum mecanismo de contorno de bloqueios: se a consulta falhar, informa falha e segue.
+## Publicar no Render
 
-Limitações: o catálogo público retorna um conjunto limitado de candidatos; a correspondência por texto é heurística, não uma garantia de equivalência. Use SKU e confira as descrições. Preço online para quantidade 1, sem frete; pode divergir de ofertas por volume, modalidade de pagamento ou loja física. O site pode modificar/limitar APIs; em produção a resposta pode diferir conforme infraestrutura. O serviço ainda não tem login; não exponha planilhas confidenciais nem use em produção ampla sem controle de acesso, monitoramento e revisão de dependências (especialmente o leitor XLSX legado). A consulta pública tem limite básico de duas solicitações simultâneas por processo.
+Substitua os arquivos do repositório no GitHub, mantendo as pastas backend e frontend na raiz. Faça commit e acesse o serviço Render existente. Clique em **Manual Deploy → Deploy latest commit**. Não é necessário criar outro serviço ou alterar variáveis de ambiente.
 
-## Publicação no Render
-
-Substitua os arquivos da raiz do GitHub pelos arquivos deste ZIP (preserve a estrutura backend/frontend).
-O Blueprint existente usa `render.yaml`; caso esteja configurado manualmente, confirme:
-
-- Root Directory: vazio (raiz do repositório)
+Configuração existente (render.yaml):
+- Root Directory: vazio (raiz)
 - Build Command: `npm install --prefix backend && npm install --include=dev --prefix frontend && npm run build --prefix frontend`
 - Start Command: `npm start --prefix backend`
 - Health Check Path: `/api/health`
 - NODE_ENV: production
 
-Use **Manual Deploy → Deploy latest commit** no serviço existente. Não é necessário criar outro serviço. O Render injeta PORT. O frontend usa /api no mesmo domínio.
+## Conector preservado
 
-## Testes
+`backend/src/services/obramax.js` permanece no projeto apenas para uma futura integração autorizada. Utiliza seller lojaobramax1027, CEP 71200-100 e sessões independentes. Não é importado nem executado pelo servidor desta versão. Não é necessário fornecer tokens ou HAR.
 
-Node.js 22 ou superior recomendado. Instalar dependências:
+## Testes e desenvolvimento
+
+Node.js 22 ou superior recomendado.
 ```sh
 npm install --prefix backend
 npm install --include=dev --prefix frontend
 npm test --prefix backend
 npm run build --prefix frontend
-npm run test:live --prefix backend
+npm start --prefix backend
 ```
-O último comando faz consultas reais (não é um teste automatizado determinístico). Para consultar SKU específico: `npm run test:live --prefix backend -- 36707`.
 
-## Desenvolvimento
+Para desenvolvimento, em terminais separados: `npm run dev --prefix backend` e `npm run dev --prefix frontend`.
 
-Em um terminal: `npm run dev --prefix backend`. Em outro: `npm run dev --prefix frontend`. O Vite redireciona /api para a porta 3333. Para testar a versão de produção localmente: `npm run build --prefix frontend && npm start --prefix backend`.
-
-## Próxima etapa
-
-Integrar os catálogos de concorrentes individualmente e validar seller/região/unidade e equivalência. Nenhum concorrente nesta versão tem preço real ou simulado.
+Próximo passo: após verificar acesso permitido pelas lojas concorrentes, integrar seus preços reais individualmente. O serviço ainda não tem login: não envie dados confidenciais e revise as dependências antes de uma publicação ampla (especialmente o leitor XLSX legado).
