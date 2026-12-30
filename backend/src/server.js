@@ -2,10 +2,27 @@ import express from "express";
 import cors from "cors";
 import multer from "multer";
 import XLSX from "xlsx";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
 
 const app = express();
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 10 * 1024 * 1024 } });
-app.use(cors({ origin: "http://localhost:5173" }));
+const allowedOrigins = (process.env.FRONTEND_URL || "")
+  .split(",")
+  .map((origin) => origin.trim())
+  .filter(Boolean);
+
+app.use(cors({
+  origin(origin, callback) {
+    // Permite chamadas sem Origin (health checks e ferramentas locais) e
+    // chamadas do próprio domínio. Em produção, FRONTEND_URL pode listar
+    // domínios adicionais separados por vírgula.
+    if (!origin || allowedOrigins.length === 0 || allowedOrigins.includes(origin) || origin.startsWith("http://localhost:")) {
+      return callback(null, true);
+    }
+    return callback(new Error("Origem não autorizada pelo CORS."));
+  }
+}));
 app.use(express.json());
 
 const demoPrices = [
@@ -82,4 +99,19 @@ app.post("/api/research", (req, res) => {
   res.json({ results, mode: "demo", message: "Pesquisa demonstrativa: os preços não são cotações reais." });
 });
 
-app.listen(3333, () => console.log("API rodando em http://localhost:3333"));
+// Em produção, o Render fornece PORT automaticamente. O frontend compilado
+// é servido pelo próprio Express para que a aplicação use um único domínio.
+const currentDir = path.dirname(fileURLToPath(import.meta.url));
+const frontendDist = path.resolve(currentDir, "../../frontend/dist");
+app.use(express.static(frontendDist));
+app.get("*", (req, res, next) => {
+  if (req.path.startsWith("/api/")) return next();
+  res.sendFile(path.join(frontendDist, "index.html"), (error) => {
+    if (error) next(error);
+  });
+});
+
+const PORT = Number(process.env.PORT) || 3333;
+app.listen(PORT, "0.0.0.0", () => {
+  console.log(`Comparador Obramax disponível na porta ${PORT}`);
+});

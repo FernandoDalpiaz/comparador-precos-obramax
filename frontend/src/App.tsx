@@ -25,7 +25,7 @@ const initial: Product[] = [
  {id:20,name:'Cimento CP III 50kg',category:'Cimentos',obramax:39.9}
 ];
 const money = (n: number | null | undefined) => n == null ? '—' : n.toLocaleString('pt-BR',{style:'currency',currency:'BRL'});
-const api = 'http://localhost:3333/api';
+const api = `${import.meta.env.VITE_API_URL || '/api'}`;
 const stores = [{key:'leroy',name:'Leroy Merlin'},{key:'telhanorte',name:'Telhanorte'},{key:'local',name:'Lojas locais DF'}] as const;
 type StoreKey = typeof stores[number]['key'];
 
@@ -87,7 +87,7 @@ function App() {
    <div className="side-label">MENU PRINCIPAL</div>
    <button className={page==='results'?'nav active':'nav'} onClick={()=>setPage('results')}><LayoutDashboard size={18}/> Painel de pesquisa</button>
    <button className={page==='import'?'nav active':'nav'} onClick={()=>setPage('import')}><FileSpreadsheet size={18}/> Importar planilha</button>
-   <div className="sidebar-bottom"><span className="status-dot"/> Protótipo local v1.0<br/><small>Obramax Brasília SIA</small></div>
+   <div className="sidebar-bottom"><span className="status-dot"/> Aplicação web v1.0<br/><small>Obramax Brasília SIA</small></div>
   </aside>
   <main className="main">
    <header className="topbar"><div><span className="eyebrow">OBRAMAX BRASÍLIA SIA</span><h1>{page==='results'?'Painel de pesquisa':'Importação de produtos'}</h1></div><span className="demo-pill">● Dados demonstrativos</span></header>
