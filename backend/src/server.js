@@ -4,6 +4,7 @@ import multer from "multer";
 import XLSX from "xlsx";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { createObramaxClient } from "./services/obramax.js";
 
 const app = express();
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 10 * 1024 * 1024 } });
@@ -25,29 +26,6 @@ app.use(cors({
 }));
 app.use(express.json());
 
-const demoPrices = [
-  { leroy: 34.90, telhanorte: 39.90, local: 35.50 },
-  { leroy: 44.90, telhanorte: 40.90, local: null },
-  { leroy: 34.50, telhanorte: 37.90, local: 33.90 },
-  { leroy: 32.90, telhanorte: 27.90, local: 28.50 },
-  { leroy: 18.90, telhanorte: null, local: 21.50 },
-  { leroy: 36.90, telhanorte: 32.90, local: 35.90 },
-  { leroy: 1.35, telhanorte: 1.10, local: 1.15 },
-  { leroy: 2.30, telhanorte: 2.05, local: 2.20 },
-  { leroy: 3.50, telhanorte: 4.10, local: null },
-  { leroy: 5.50, telhanorte: 4.95, local: 5.10 },
-  { leroy: 179.90, telhanorte: 199.90, local: 185.00 },
-  { leroy: 164.90, telhanorte: 155.90, local: null },
-  { leroy: 145.90, telhanorte: 149.90, local: 135.00 },
-  { leroy: 69.90, telhanorte: 64.90, local: null },
-  { leroy: 94.90, telhanorte: 91.90, local: 89.90 },
-  { leroy: 31.90, telhanorte: 28.90, local: 27.90 },
-  { leroy: 27.90, telhanorte: 24.90, local: null },
-  { leroy: 22.90, telhanorte: 25.90, local: 23.50 },
-  { leroy: 82.90, telhanorte: 76.90, local: 79.90 },
-  { leroy: 41.90, telhanorte: 38.90, local: 40.50 }
-];
-
 const norm = (s) => String(s ?? "").normalize("NFD").replace(/\p{Diacritic}/gu, "").trim().toLowerCase();
 const pick = (row, names) => {
   const key = Object.keys(row).find(k => names.includes(norm(k)));
@@ -61,7 +39,16 @@ app.post("/api/import", upload.single("file"), (req, res) => {
     if (!req.file) return res.status(400).json({ error: "Envie um arquivo Excel ou CSV." });
     const ext = req.file.originalname.toLowerCase().split(".").pop();
     if (!["xlsx", "xls", "csv"].includes(ext)) return res.status(400).json({ error: "Formato inválido. Use XLSX, XLS ou CSV." });
-    const workbook = XLSX.read(req.file.buffer, { type: "buffer" });
+    let workbook;
+    if (ext === "csv") {
+      // Preserva acentos e decimais brasileiros; CSV do Excel pode ser UTF-8 ou Windows-1252.
+      let csv;
+      try { csv = new TextDecoder("utf-8", {fatal:true}).decode(req.file.buffer); }
+      catch { csv = new TextDecoder("windows-1252").decode(req.file.buffer); }
+      workbook = XLSX.read(csv, {type:"string",raw:true});
+    } else {
+      workbook = XLSX.read(req.file.buffer, {type:"buffer"});
+    }
     const sheet = workbook.Sheets[workbook.SheetNames[0]];
     const rows = XLSX.utils.sheet_to_json(sheet, { defval: "" });
     if (!rows.length) return res.status(400).json({ error: "A planilha está vazia." });
@@ -78,7 +65,7 @@ app.post("/api/import", upload.single("file"), (req, res) => {
           if (Number.isFinite(parsed)) price = parsed;
         }
       }
-      return { id: index + 1, name: String(product ?? "").trim(), category: String(category ?? "Sem categoria").trim() || "Sem categoria", obramax: price };
+      return { id: index + 1, name: String(product ?? "").trim(), category: String(category ?? "Sem categoria").trim() || "Sem categoria", obramax: price !== null && Number.isFinite(price) && price > 0 ? price : null };
     }).filter(p => p.name);
 
     if (!products.length) return res.status(400).json({ error: "Não encontrei produtos. Confira a coluna Produto." });
@@ -88,15 +75,27 @@ app.post("/api/import", upload.single("file"), (req, res) => {
   }
 });
 
-app.post("/api/research", (req, res) => {
-  const products = Array.isArray(req.body.products) ? req.body.products : [];
-  const results = products.map((p, i) => ({
-    ...p,
-    prices: demoPrices[i % demoPrices.length],
-    source: "Dados demonstrativos",
-    researchedAt: new Date().toISOString()
-  }));
-  res.json({ results, mode: "demo", message: "Pesquisa demonstrativa: os preços não são cotações reais." });
+// Uma linha por chamada: progresso incremental e tempo de resposta limitado.
+let activeResearch = 0;
+app.post("/api/research", async (req, res) => {
+  const products = req.body?.products;
+  if (!Array.isArray(products) || products.length !== 1 ||
+      typeof products[0]?.name !== "string" || !products[0].name.trim() ||
+      products[0].name.length > 250) {
+    return res.status(400).json({error:"Envie um produto por consulta, com nome de até 250 caracteres."});
+  }
+  if (activeResearch >= 2) return res.status(429).json({error:"Pesquisas ocupadas. Tente novamente em instantes."});
+  activeResearch++;
+  try {
+    const p = products[0];
+    const quote = await createObramaxClient().search(p.name.trim());
+    const manual = typeof p.manualObramax === "number" && Number.isFinite(p.manualObramax) && p.manualObramax > 0 ? p.manualObramax : null;
+    const result = {id:p.id, name:p.name, category:p.category, manualObramax:manual,
+      obramax:quote.status === "found" ? quote.price : null, quote};
+    res.json({results:[result],mode:"obramax",message:"Consulta Brasília SIA concluída."});
+  } catch {
+    res.status(502).json({error:"Não foi possível consultar a Obramax."});
+  } finally { activeResearch--; }
 });
 
 // Em produção, o Render fornece PORT automaticamente. O frontend compilado

@@ -5,7 +5,9 @@
   "type": "module",
   "scripts": {
     "dev": "node --watch src/server.js",
-    "start": "node src/server.js"
+    "start": "node src/server.js",
+    "test": "node --test test/obramax.test.js",
+    "test:live": "node test/live.js"
   },
   "dependencies": {
     "cors": "^2.8.5",

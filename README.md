@@ -1,59 +1,57 @@
-# Comparador de Preços — Obramax Brasília SIA
+# Comparador de Preços — Obramax Brasília SIA (v2.0)
 
-Aplicação web com frontend React + TypeScript + Vite e backend Node.js + Express. O Express serve também os arquivos compilados do frontend, permitindo publicar tudo em um único Web Service no Render.
+Frontend React/TypeScript/Vite + backend Node.js/Express, publicado como um único Web Service no Render. Nesta versão a Obramax está integrada; as colunas de concorrentes permanecem como "A integrar", sem qualquer preço fictício.
 
-> A pesquisa de concorrentes continua demonstrativa nesta versão. Os preços exibidos não são cotações reais.
+## Como utilizar
 
-## Executar localmente
+1. Abra o painel e clique em **Importar planilha**. São aceitos XLSX, XLS e CSV (máximo 10 MB).
+2. Cabeçalhos: **Produto**, **Categoria** e, opcionalmente, **Preço Obramax**. A terceira coluna é uma referência manual identificada separadamente, nunca substitui uma cotação online.
+3. Informe o nome completo com marca, modelo, quantidade, peso ou dimensões. Alternativamente, informe o SKU numérico VTEX na coluna Produto (ex.: 36707).
+4. Clique em **Pesquisar preços reais**. A consulta segue linha por linha, com progresso e resultados parciais. Um erro não apaga os resultados anteriores.
+5. Confira o produto encontrado, unidade, multiplicador, horário e link. Se houver opções ambíguas, use o SKU desejado na planilha e importe novamente.
+6. Exporte o CSV com preços, status e fontes.
 
-Requisitos: Node.js 20 ou superior e npm.
+## Conector
 
-### Backend
-```bash
-cd backend
-npm install
-npm run dev
-```
+Arquivo: `backend/src/services/obramax.js`. Não requer API key, conta, HAR ou cookies pessoais.
+- Consulta região pública para CEP **71200-100** e verifica o seller **lojaobramax1027**.
+- Abre sessão própria em memória e configura país, CEP e região. A região contém também Taguatinga; a confirmação do seller é feita em cada cotação.
+- Busca candidatos no catálogo público VTEX (por nome ou SKU); compara tokens de descrição, marca e medidas. Não escolhe automaticamente um SKU quando há vários candidatos elegíveis.
+- Solicita uma simulação de preço de uma unidade ao endpoint público de checkout, com seller explícito. A simulação é só consulta, não cria pedido nem compra.
+- Aceita somente preço positivo retornado para o mesmo SKU, seller Brasília SIA e disponibilidade "available". Preço informado sem estoque aparece separado.
+- Erros, limites do site ou respostas inesperadas não geram preços inventados. Nenhum mecanismo de contorno de bloqueios: se a consulta falhar, informa falha e segue.
 
-### Frontend
-Em outro terminal:
-```bash
-cd frontend
-npm install
-npm run dev
-```
+Limitações: o catálogo público retorna um conjunto limitado de candidatos; a correspondência por texto é heurística, não uma garantia de equivalência. Use SKU e confira as descrições. Preço online para quantidade 1, sem frete; pode divergir de ofertas por volume, modalidade de pagamento ou loja física. O site pode modificar/limitar APIs; em produção a resposta pode diferir conforme infraestrutura. O serviço ainda não tem login; não exponha planilhas confidenciais nem use em produção ampla sem controle de acesso, monitoramento e revisão de dependências (especialmente o leitor XLSX legado). A consulta pública tem limite básico de duas solicitações simultâneas por processo.
 
-O Vite inicia normalmente em `http://localhost:5173` e a API em `http://localhost:3333`. Para desenvolvimento local, configure `VITE_API_URL=http://localhost:3333/api` em `frontend/.env.local` se necessário. Sem essa variável, a aplicação usa `/api`, apropriado para a publicação unificada.
+## Publicação no Render
 
-## Publicar no Render (recomendado: Blueprint)
+Substitua os arquivos da raiz do GitHub pelos arquivos deste ZIP (preserve a estrutura backend/frontend).
+O Blueprint existente usa `render.yaml`; caso esteja configurado manualmente, confirme:
 
-1. Envie todos os arquivos deste projeto para a raiz do repositório GitHub.
-2. No Render, escolha **New +** → **Blueprint**.
-3. Conecte o repositório `comparador-precos-obramax`.
-4. O Render encontrará o arquivo `render.yaml` e apresentará o serviço `comparador-precos-obramax`.
-5. Confirme a criação. O Render instalará as dependências, compilará o frontend e iniciará o backend.
-6. Ao terminar, abra a URL `https://<nome-do-servico>.onrender.com`.
-7. Teste `https://<nome-do-servico>.onrender.com/api/health`. A resposta esperada contém `ok: true`.
-
-### Configuração manual (se não usar Blueprint)
-
-Crie um **Web Service** com:
-- Runtime: Node
-- Build Command: `npm install --prefix backend && npm install --prefix frontend && npm run build --prefix frontend`
+- Root Directory: vazio (raiz do repositório)
+- Build Command: `npm install --prefix backend && npm install --include=dev --prefix frontend && npm run build --prefix frontend`
 - Start Command: `npm start --prefix backend`
 - Health Check Path: `/api/health`
+- NODE_ENV: production
 
-Não é necessário criar um Static Site separado: o backend Express serve o frontend compilado. O Render injeta a variável `PORT` automaticamente.
+Use **Manual Deploy → Deploy latest commit** no serviço existente. Não é necessário criar outro serviço. O Render injeta PORT. O frontend usa /api no mesmo domínio.
 
-## Planilha
+## Testes
 
-A primeira linha deve conter cabeçalhos `Produto` e `Categoria`. A coluna `Preço Obramax` é opcional, mas necessária para comparar e colorir os preços. Aceita `.xlsx`, `.xls` e `.csv`, até 10 MB.
+Node.js 22 ou superior recomendado. Instalar dependências:
+```sh
+npm install --prefix backend
+npm install --include=dev --prefix frontend
+npm test --prefix backend
+npm run build --prefix frontend
+npm run test:live --prefix backend
+```
+O último comando faz consultas reais (não é um teste automatizado determinístico). Para consultar SKU específico: `npm run test:live --prefix backend -- 36707`.
 
-## Estado atual
+## Desenvolvimento
 
-- Importação de Excel e CSV no backend.
-- Validação básica de colunas e linhas.
-- Organização por categoria, comparação visual e exportação CSV.
-- Pesquisa demonstrativa de preços em Leroy Merlin, Telhanorte e lojas locais do DF.
+Em um terminal: `npm run dev --prefix backend`. Em outro: `npm run dev --prefix frontend`. O Vite redireciona /api para a porta 3333. Para testar a versão de produção localmente: `npm run build --prefix frontend && npm start --prefix backend`.
 
-Ainda não implementados: conectores reais de lojas, confirmação de estoque/preço por CEP, banco de dados, histórico e autenticação.
+## Próxima etapa
+
+Integrar os catálogos de concorrentes individualmente e validar seller/região/unidade e equivalência. Nenhum concorrente nesta versão tem preço real ou simulado.
