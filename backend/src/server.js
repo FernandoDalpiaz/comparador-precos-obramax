@@ -5,6 +5,9 @@ import XLSX from "xlsx";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseObramaxPrice } from "./services/manual-price.js";
+import { researchCompetitors, STORES } from "./services/competitors.js";
+
+import { indexEnabled, validAccess, INDEX_DOMAINS, researchIndexed } from "./services/index-search.js";
 
 const app = express();
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 10 * 1024 * 1024 } });
@@ -75,9 +78,37 @@ app.post("/api/import", upload.single("file"), (req, res) => {
   }
 });
 
-// Enquanto não há acesso autorizado, não executamos consultas à API da Obramax.
-app.post("/api/research", (_req, res) => {
-  res.status(501).json({error:"Pesquisa automática de concorrentes ainda não integrada. Os preços Obramax são fornecidos pela planilha."});
+// Consulta apenas concorrentes validados. Nunca altera o preço Obramax importado.
+app.get("/api/stores", (_req,res)=>res.json({stores:STORES,indexedEnabled:indexEnabled()}));
+let activeResearch = 0;
+app.post("/api/research", async (req,res)=>{
+  const products = req.body?.products;
+  if(!Array.isArray(products) || products.length!==1 || typeof products[0]?.name!=="string" ||
+     !products[0].name.trim() || products[0].name.length>250){
+    return res.status(400).json({error:"Envie um produto por consulta, com nome de até 250 caracteres."});
+  }
+  if(activeResearch>=2) return res.status(429).json({error:"Pesquisas ocupadas. Tente novamente em instantes."});
+  activeResearch++;
+  try{
+    const quotes=await researchCompetitors(products[0].name.trim());
+    res.json({quotes});
+  }catch{
+    res.status(502).json({error:"Não foi possível consultar os concorrentes."});
+  }finally{activeResearch--;}
+});
+
+// Pesquisa opcional em um índice externo, nunca no catálogo bloqueado.
+app.post("/api/index-search", async (req,res)=>{
+  if(!indexEnabled())return res.status(503).json({error:"Pesquisa indexada não configurada."});
+  if(!validAccess(req.body?.accessCode))return res.status(403).json({error:"Código de acesso inválido."});
+  const {name,store}=req.body||{};
+  if(typeof name!=="string"||!name.trim()||name.length>250||!Object.hasOwn(INDEX_DOMAINS,store))
+    return res.status(400).json({error:"Produto ou loja inválida."});
+  if(activeResearch>=2)return res.status(429).json({error:"Pesquisas ocupadas. Tente novamente."});
+  activeResearch++;
+  try{res.json({quote:await researchIndexed(name.trim(),store)});}
+  catch{res.status(502).json({error:"Falha na pesquisa indexada."});}
+  finally{activeResearch--;}
 });
 
 // Em produção, o Render fornece PORT automaticamente. O frontend compilado

@@ -1,11 +1,22 @@
-import { useMemo, useRef, useState } from 'react';
-import { BarChart3, Boxes, FileSpreadsheet, FileUp, Search, Download, AlertCircle, CheckCircle2, Store, LayoutDashboard, ChevronDown, LoaderCircle } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { BarChart3, Boxes, FileSpreadsheet, FileUp, Search, RefreshCw, Download, AlertCircle, CheckCircle2, Store, LayoutDashboard, ChevronDown, LoaderCircle } from 'lucide-react';
 
-type Product = { id:number;name:string;category:string;obramax:number|null;prices?:{leroy:number|null;telhanorte:number|null;local:number|null} };
+type Quote = {status:string; price:number|null; name?:string; code?:string|null; url?:string; checkedAt?:string; condition?:string; cached?:boolean; message?:string; candidates?:{name:string;url:string;code?:string|null;snippet?:string}[]};
+const stores = [
+ {key:'coqueiro',name:'Lojas Coqueiro',url:'https://www.lojascoqueiro.com.br/',active:true,reason:''},
+ {key:'campeao',name:'Campeão da Construção',url:'https://www.campeaodaconstrucao.com.br/',active:false,reason:'HTTP 403 no teste'},
+ {key:'leroy',name:'Leroy Merlin',url:'https://www.leroymerlin.com.br/',active:false,reason:'HTTP 403 no teste'},
+ {key:'demacol',name:'Demacol',url:'https://www.demacol.com.br/produtos',active:false,reason:'HTTP 406 no teste'},
+ {key:'soreparos',name:'Só Reparos',url:'https://soreparos.com.br/',active:false,reason:'Preço da unidade não validado'},
+ {key:'casaforte',name:'Casa Forte DF',url:'https://casafortedf.com.br/',active:true,reason:'Catálogo público; preços nem sempre disponíveis'},
+ {key:'liven',name:'Liven Casa (Grupo Só Reparos)',url:'https://www.livencasa.com/',active:true,reason:''}
+] as const;
+type StoreKey = typeof stores[number]['key'];
+type Product = { id:number;name:string;category:string;obramax:number|null;quotes?:Partial<Record<StoreKey,Quote>>;manual?:Partial<Record<StoreKey,Quote>> };
+const statusLabels:Record<string,string>={found:'Preço online anunciado',indexed:'Resultado indexado — conferir',manual:'Informado manualmente',review:'Conferir produto',login_required:'Preço exige login',no_public_price:'Sem preço público',not_found:'Sem correspondência',blocked:'Acesso recusado',error:'Falha na consulta'};
 const money = (n: number | null | undefined) => n == null ? '—' : n.toLocaleString('pt-BR',{style:'currency',currency:'BRL'});
 const api = `${import.meta.env.VITE_API_URL || '/api'}`;
-const stores = [{key:'leroy',name:'Leroy Merlin'},{key:'telhanorte',name:'Telhanorte'},{key:'local',name:'Lojas locais DF'}] as const;
-type StoreKey = typeof stores[number]['key'];
+const getQuote=(p:Product,k:StoreKey)=>p.manual?.[k]??p.quotes?.[k];
 
 function App() {
  const [products,setProducts] = useState<Product[]>([]);
@@ -13,9 +24,14 @@ function App() {
  const [category,setCategory] = useState('Todas');
  const [query,setQuery] = useState('');
  const [storeFilter,setStoreFilter] = useState('Todas');
+ const [indexedEnabled,setIndexedEnabled]=useState(false);
+ const [accessCode,setAccessCode]=useState('');
+ const [useIndex,setUseIndex]=useState(false);
+ useEffect(()=>{fetch(api+'/stores').then(r=>r.json()).then(d=>setIndexedEnabled(d.indexedEnabled===true)).catch(()=>{});},[]);
  const [busy,setBusy] = useState(false);
  const [notice,setNotice] = useState('Importe sua planilha com os preços da Obramax Brasília SIA.');
  const fileRef = useRef<HTMLInputElement>(null);
+ const [edit,setEdit]=useState<{id:number;key:StoreKey;value:string}|null>(null);
  const categories = ['Todas',...Array.from(new Set(products.map(p=>p.category)))];
  const filtered = useMemo(()=>products.filter(p=>(category==='Todas'||p.category===category)&&p.name.toLowerCase().includes(query.toLowerCase())),[products,category,query]);
 
@@ -27,15 +43,67 @@ function App() {
      const response = await fetch(`${api}/import`,{method:'POST',body:form});
      const data = await response.json();
      if(!response.ok) throw new Error(data.error || 'Erro ao importar arquivo.');
-     setProducts(data.products); setCategory('Todas'); setQuery(''); setPage('results');
+     setProducts(data.products); setEdit(null); setCategory('Todas'); setQuery(''); setPage('results');
      setNotice(`${data.count} produtos importados de ${data.fileName}. ${data.missingPrices ? data.missingPrices + " sem preço válido; serão exibidos sem comparação." : "Preços Obramax carregados da planilha."}`);
    } catch(e) { setNotice(e instanceof Error ? e.message : 'Falha na importação.'); }
    finally { setBusy(false); if(fileRef.current) fileRef.current.value=''; }
  }
+ async function research(){
+   if(busy||!products.length) return;
+   setBusy(true);setEdit(null);
+   let found=0,failed=0;
+   let indexAllowed=indexedEnabled&&useIndex&&Boolean(accessCode);
+   let indexWarning="";
+   try {
+     for(let i=0;i<products.length;i++){
+       const p=products[i];
+       setNotice(`Pesquisando concorrentes · ${i+1}/${products.length} · ${p.name}`);
+       try{
+         const r=await fetch(`${api}/research`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({products:[{name:p.name}]})});
+         const data=await r.json();
+         if(!r.ok) throw new Error(data.error||'Falha na consulta');
+         const quotes:Partial<Record<StoreKey,Quote>>=data.quotes;
+         for(const q of Object.values(quotes)){
+           if(q.status==='found')found++;
+           if(q.status==='error'||q.status==='blocked')failed++;
+         }
+         setProducts(ps=>ps.map(x=>x.id===p.id?{...x,quotes:{...x.quotes,...quotes}}:x));
+       }catch(e){
+         failed++;
+         setProducts(ps=>ps.map(x=>x.id===p.id?{...x,quotes:{...x.quotes,...Object.fromEntries(stores.filter(s=>s.active).map(s=>[s.key,{status:'error',price:null,message:e instanceof Error?e.message:'Erro de rede'}]))}}:x));
+       }
+       if(indexAllowed){
+         for(const store of stores.filter(s=>!s.active)){
+           setNotice(`Buscando fontes indexadas · ${store.name} · ${i+1}/${products.length}`);
+           try{
+             const r=await fetch(api+'/index-search',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:p.name,store:store.key,accessCode})});
+             const d=await r.json();
+             if(!r.ok){indexWarning=d.error||'Falha na busca indexada';indexAllowed=false;failed++;break;}
+             setProducts(ps=>ps.map(x=>x.id===p.id?{...x,quotes:{...x.quotes,[store.key]:d.quote}}:x));
+             if(['error','blocked'].includes(d.quote.status)){failed++;if(d.quote.status==='blocked'||d.quote.message?.includes('Limite local')){indexAllowed=false;indexWarning=d.quote.message||'Índice indisponível';break;}}
+           }catch{failed++;break;}
+         }
+       }
+       if(i<products.length-1) await new Promise(resolve=>setTimeout(resolve,750));
+     }
+     setNotice(`Pesquisa concluída: ${found} preços públicos automáticos; ${failed} falhas ou bloqueios. Resultados indexados e preços manuais exigem conferência. ${indexWarning}`);
+   } finally{setBusy(false);}
+ }
+ function saveManual(){
+   if(!edit) return;
+   const value=edit.value.trim();
+   if(!/^\d+(?:[.,]\d{1,2})?$/.test(value) || !Number.isFinite(Number(value.replace(',','.'))) || Number(value.replace(',','.'))<=0){
+     setNotice('Informe um preço positivo, por exemplo 32,90.');return;
+   }
+   const q:Quote={status:'manual',price:Number(value.replace(',','.')),checkedAt:new Date().toISOString(),condition:'Conferido e informado pelo usuário'};
+   setProducts(ps=>ps.map(p=>p.id===edit.id?{...p,manual:{...p.manual,[edit.key]:q}}:p));setEdit(null);
+ }
  function exportCsv() {
-   const header = ['Produto','Categoria','Preço Obramax','Fonte Obramax','Leroy Merlin (pendente)','Telhanorte (pendente)','Lojas locais DF (pendente)'];
+   const header = ['Produto','Categoria','Preço Obramax','Fonte Obramax',...stores.flatMap(s=>[s.name,s.name+' - situação',s.name+' - produto',s.name+' - condição',s.name+' - link',s.name+' - data',s.name+' - candidatos indexados'])];
    const decimal = (v:number|null|undefined) => v == null ? '' : v.toFixed(2).replace('.',',');
-   const rows = products.map(p=>[p.name,p.category,decimal(p.obramax),p.obramax!=null?'Planilha':'Sem preço válido',decimal(p.prices?.leroy),decimal(p.prices?.telhanorte),decimal(p.prices?.local)]);
+   const rows = products.map(p=>[p.name,p.category,decimal(p.obramax),p.obramax!=null?'Planilha':'Sem preço válido',...stores.flatMap(s=>{
+     const q=getQuote(p,s.key);return [decimal(q?.price),q?statusLabels[q.status]??q.status:s.active?'Não pesquisado':'Pendente',q?.name??'',q?.condition??'',q?.url??'',q?.checkedAt??'',p.quotes?.[s.key]?.candidates?.map(c=>[c.name,c.url,c.snippet].filter(Boolean).join(' | ')).join(' / ')??''];
+   })]);
    const csv = [header,...rows].map(r=>r.map(v=>`"${String(typeof v==='string' && /^[=+@\-\t\r]/.test(v)?"'"+v:v).replaceAll('"','""')}"`).join(';')).join('\n');
    const blob = new Blob(['\ufeff'+csv],{type:'text/csv;charset=utf-8;'});
    const url = URL.createObjectURL(blob); const a = document.createElement('a'); a.href=url; a.download='comparativo-obramax.csv'; a.click(); URL.revokeObjectURL(url);
@@ -47,6 +115,28 @@ function App() {
    const diff = (value/base-1)*100;
    return <span className={`price ${cls}`}><strong>{money(value)}</strong><small>{diff>0?'+':''}{diff.toFixed(1)}%</small></span>;
  };
+ const competitorCell=(p:Product,s:typeof stores[number])=>{
+   const q=getQuote(p,s.key);
+   const editing=edit?.id===p.id&&edit.key===s.key;
+   return <div className="quote-cell competitor-cell">
+     {q?.price!=null?priceCell(q.price,p.obramax):<span className="muted">—</span>}
+     <small className={q?.price!=null?'quote-ok':'quote-status'}>{q?statusLabels[q.status]??q.status:s.active?'Não pesquisado':'Conferência necessária'}</small>
+     {q?.name&&<small>{q.name}{q.code?' · Cód. '+q.code:''}</small>}
+     {q?.condition&&<small>{q.condition}</small>}
+     {q?.message&&<small>{q.message}</small>}
+     {!q&&!s.active&&<small>{s.reason}</small>}
+     {q?.checkedAt&&<small>{new Date(q.checkedAt).toLocaleString('pt-BR',{timeZone:'America/Sao_Paulo'})}{q.cached?' · consulta recente':''}</small>}
+     {q?.candidates?.map(c=><small key={c.url}><a href={c.url} target="_blank" rel="noreferrer">{c.name}</a>{c.snippet&&<small>Trecho indexado: {c.snippet}</small>}</small>)}
+     {!s.active&&q?.status!=='manual'&&<a href={'https://www.google.com/search?q='+encodeURIComponent(p.name+' site:'+new URL(s.url).hostname.replace(/^www\./,'')+' Brasília')} target="_blank" rel="noreferrer">Buscar produto no Google</a>}
+     {q?.status!=='manual'&&<a href={q?.url??s.url} target="_blank" rel="noreferrer">{q?.url?'Ver fonte':'Abrir site'}</a>}
+     {editing?<form className="manual-entry" onSubmit={e=>{e.preventDefault();saveManual();}}>
+       <input aria-label="Preço conferido" placeholder="Ex.: 32,90" value={edit.value} onChange={e=>setEdit({...edit,value:e.target.value})} inputMode="decimal" autoFocus/>
+       <button className="btn primary" type="submit">Salvar</button>
+       <button className="text-button" type="button" onClick={()=>setEdit(null)}>Cancelar</button>
+     </form>:<button className="quote-action" disabled={busy} onClick={()=>setEdit({id:p.id,key:s.key,value:p.manual?.[s.key]?.price?.toFixed(2).replace('.',',')??''})}>{q?.status==='manual'?'Editar preço manual':'Informar preço conferido'}</button>}
+     {q?.status==='manual'&&<button className="quote-action" disabled={busy} onClick={()=>setProducts(ps=>ps.map(x=>x.id===p.id?{...x,manual:{...x.manual,[s.key]:undefined}}:x))}>Remover manual</button>}
+   </div>;
+ };
  const confirmedCount=products.filter(p=>p.obramax!==null).length;
  const missingCount=products.length-confirmedCount;
  const obramaxCell=(p:Product)=><div className="quote-cell"><b>{money(p.obramax)}</b><small>{p.obramax!==null?'Via planilha':'Sem preço válido'}</small></div>;
@@ -56,7 +146,7 @@ function App() {
    <div className="side-label">MENU PRINCIPAL</div>
    <button className={page==='results'?'nav active':'nav'} onClick={()=>setPage('results')}><LayoutDashboard size={18}/> Painel de pesquisa</button>
    <button className={page==='import'?'nav active':'nav'} disabled={busy} onClick={()=>setPage('import')}><FileSpreadsheet size={18}/> Importar planilha</button>
-   <div className="sidebar-bottom"><span className="status-dot"/> Aplicação web v2.1<br/><small>Obramax Brasília SIA</small></div>
+   <div className="sidebar-bottom"><span className="status-dot"/> Aplicação web v2.3<br/><small>Obramax Brasília SIA</small></div>
   </aside>
   <main className="main">
    <header className="topbar"><div><span className="eyebrow">OBRAMAX BRASÍLIA SIA</span><h1>{page==='results'?'Painel de pesquisa':'Importação de produtos'}</h1></div><span className="demo-pill">● Obramax SIA · via planilha</span></header>
@@ -64,21 +154,22 @@ function App() {
    {page==='results' ? <>
     <section className="stats">
      <div className="stat-card"><div className="stat-icon"><Boxes size={19}/></div><b>{products.length}</b><span>Produtos na base</span></div>
-     <div className="stat-card"><div className="stat-icon"><Store size={19}/></div><b>0</b><span>Concorrentes integrados</span></div>
+     <div className="stat-card"><div className="stat-icon"><Store size={19}/></div><b>{stores.filter(s=>s.active).length}</b><span>Catálogos consultáveis</span></div>
      <div className="stat-card"><div className="stat-icon green"><CheckCircle2 size={19}/></div><b>{confirmedCount}</b><span>Preços Obramax importados</span></div>
      <div className="stat-card"><div className="stat-icon amber"><AlertCircle size={19}/></div><b>{missingCount}</b><span>Sem preço válido</span></div>
     </section>
     <section className="panel">
-     <div className="panel-heading"><div><h2>Comparação de preços</h2><p>Preços de referência fornecidos na planilha.</p></div><div className="actions"><button className="btn outline" disabled={busy || !products.length} onClick={exportCsv}><Download size={16}/> Exportar CSV</button></div></div>
+     <div className="panel-heading"><div><h2>Comparação de preços</h2><p>Preços da Obramax via planilha; catálogos Coqueiro, Liven Casa e Casa Forte; demais lojas por fontes indexadas ou conferência.</p></div><div className="actions"><button className="btn outline" disabled={busy || !products.length} onClick={exportCsv}><Download size={16}/> Exportar CSV</button><button className="btn primary" disabled={busy||!products.length||(useIndex&&!accessCode)} onClick={research}>{busy?<LoaderCircle className="spin" size={16}/>:<RefreshCw size={16}/>} Pesquisar concorrentes</button></div></div>
+     {indexedEnabled&&<div className="filters"><label><input type="checkbox" checked={useIndex} disabled={busy} onChange={e=>setUseIndex(e.target.checked)}/> Buscar também fontes indexadas (4 buscas por produto)</label>{useIndex&&<label>Código de acesso <input type="password" value={accessCode} disabled={busy} onChange={e=>setAccessCode(e.target.value)} autoComplete="off" placeholder="Código configurado no Render"/></label>}</div>}
      <div className="filters"><label className="search"><Search size={17}/><input placeholder="Buscar produto..." value={query} onChange={e=>setQuery(e.target.value)}/></label><label className="select-wrap"><select value={category} onChange={e=>setCategory(e.target.value)}>{categories.map(c=><option key={c}>{c}</option>)}</select><ChevronDown size={15}/></label><label className="select-wrap"><select value={storeFilter} onChange={e=>setStoreFilter(e.target.value)}><option>Todas</option>{stores.map(s=><option key={s.key} value={s.key}>{s.name}</option>)}</select><ChevronDown size={15}/></label></div>
      <div className="legend"><span><i className="green-dot"/> Abaixo da Obramax</span><span><i className="red-dot"/> Acima da Obramax</span><span><i className="gray-dot"/> Sem preço / igual</span></div>
      {categories.filter(c=>c!=='Todas'&&(category==='Todas'||category===c)).map(cat=>{
        const items=filtered.filter(p=>p.category===cat); if(!items.length)return null;
-       return <div className="category-block" key={cat}><div className="category-title"><span>{cat}</span><small>{items.length} produto(s)</small></div><div className="table-scroll"><table><thead><tr><th>Produto</th><th>Obramax SIA</th>{stores.filter(s=>storeFilter==='Todas'||storeFilter===s.key).map(s=><th key={s.key}>{s.name}</th>)}</tr></thead><tbody>{items.map(p=><tr key={p.id}><td className="product-name">{p.name}</td><td>{obramaxCell(p)}</td>{stores.filter(s=>storeFilter==='Todas'||storeFilter===s.key).map(s=><td key={s.key}>{p.prices?.[s.key]!=null ? priceCell(p.prices[s.key],p.obramax) : <span className="muted">A integrar</span>}</td>)}</tr>)}</tbody></table></div></div>;
+       return <div className="category-block" key={cat}><div className="category-title"><span>{cat}</span><small>{items.length} produto(s)</small></div><div className="table-scroll"><table><thead><tr><th>Produto</th><th>Obramax SIA</th>{stores.filter(s=>storeFilter==='Todas'||storeFilter===s.key).map(s=><th key={s.key}>{s.name}</th>)}</tr></thead><tbody>{items.map(p=><tr key={p.id}><td className="product-name">{p.name}</td><td>{obramaxCell(p)}</td>{stores.filter(s=>storeFilter==='Todas'||storeFilter===s.key).map(s=><td key={s.key}>{competitorCell(p,s)}</td>)}</tr>)}</tbody></table></div></div>;
      })}
      {filtered.length===0&&<div className="empty">{products.length ? "Nenhum produto corresponde ao filtro." : "Importe a planilha para visualizar seus produtos e preços."}</div>}
     </section>
-    <p className="footnote">Os preços da Obramax são informados pelo usuário na planilha, sem validação online. A pesquisa dos concorrentes ainda não está integrada; não há preços simulados.</p>
+    <p className="footnote">Coqueiro e Liven Casa: preços online anunciados; Casa Forte: catálogo, sem preço nos produtos testados. Liven Casa não é o preço da Só Reparos física. Resultados indexados podem estar desatualizados e não entram na comparação até conferência. Estoque, frete e preço da loja física não confirmados. Confira produto, unidade e condição de pagamento antes de comparar. Nenhum preço é simulado.</p>
    </> : <section className="panel import-panel">
      <h2>Importar planilha de produtos</h2><p>Envie um arquivo Excel ou CSV para carregar seus produtos e preços.</p>
      <div className="dropzone"><div className="upload-icon"><FileUp size={27}/></div><h3>Selecione sua planilha</h3><p>Formatos aceitos: XLSX, XLS e CSV · Máximo 10 MB</p><input ref={fileRef} type="file" accept=".xlsx,.xls,.csv" onChange={e=>importFile(e.target.files?.[0])}/><button className="btn primary" onClick={()=>fileRef.current?.click()} disabled={busy}>{busy?<LoaderCircle className="spin" size={16}/>:<FileUp size={16}/>} Escolher arquivo</button></div>
