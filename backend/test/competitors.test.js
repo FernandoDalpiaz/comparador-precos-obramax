@@ -50,3 +50,32 @@ test('Casa Forte: não exibe zero, produto protegido ou não comprável',()=>{
  assert.equal(parseCasaProducts([{...base,is_password_protected:true}]).length,0);
  assert.equal(parseCasaProducts([{...base,permalink:'https://other.com/produto'}]).length,0);
 });
+
+test('exibe preço anunciado de candidato compatível sem confirmar automaticamente',()=>{
+ const offers=[{name:'ARGAMASSA QUARTZOLIT PORCELANATO CINZA (SUBSTITUI AC3 INTERNO) 20KG',url:'https://www.lojascoqueiro.com.br/argamassa',price:19.90,status:'found'}];
+ const q=matchOffer('Argamassa para porcelanato 20kg',offers);
+ assert.equal(q.status,'review');assert.equal(q.price,null);assert.equal(q.candidates[0].price,19.9);
+ assert.equal(matchOffer('Argamassa para porcelanato 25kg',offers).status,'not_found');
+});
+test('não confunde materiais, dimensões ou classes explícitas',()=>{
+ const o={name:'Bloco de concreto vedacao 09x19x39 sem fundo',url:'https://example.com',price:null,status:'login_required'};
+ assert.equal(matchOffer('Bloco de concreto 9 x 19 x 39',[o]).candidates[0].status,'login_required');
+ assert.equal(matchOffer('Bloco cerâmico 9x19x39',[o]).status,'not_found');
+ assert.equal(matchOffer('Bloco de concreto 9x19x29',[o]).status,'not_found');
+ assert.equal(matchOffer('Bloco de concreto estrutural 9x19x39',[o]).status,'not_found');
+ assert.equal(matchOffer('Cimento CP III 50kg Ciplan',parseCoqueiro(html)).candidates?.some(c=>c.name.includes('CIPLAN'))??false,false);
+});
+test('diferencia alternativa de marca sem preencher comparativo',()=>{
+ const q=matchOffer('Cimento CP II 50kg Votoran',parseCoqueiro(html));
+ assert.equal(q.status,'review');assert.equal(q.price,null);
+ assert.ok(q.candidates.every(c=>c.kind==='alternative'));
+ assert.ok(q.candidates.some(c=>c.price===31.79));
+ assert.equal(matchOffer('Cimento CP II 25kg Votoran',parseCoqueiro(html)).status,'not_found');
+});
+test('tenta busca reduzida quando catálogo não retorna descrição completa',async()=>{
+ let calls=0;
+ const result=await researchCoqueiro('Cimento 50 kg Universal CKG',{useCache:false,fetchImpl:async()=>{
+   calls++;return new Response(calls===1?'Nenhum produto encontrado':html);
+ }});
+ assert.equal(result.price,31.79);assert.ok(calls>1&&calls<=3);
+});

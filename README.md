@@ -1,4 +1,4 @@
-# Comparador de Preços — Obramax Brasília SIA (v2.3)
+# Comparador de Preços — Obramax Brasília SIA (v2.4)
 
 React/TypeScript/Vite + Node.js/Express, no mesmo Web Service do Render. O preço Obramax continua sendo importado da planilha e nunca é substituído pela pesquisa de concorrentes.
 
@@ -7,7 +7,7 @@ React/TypeScript/Vite + Node.js/Express, no mesmo Web Service do Render. O preç
 1. Importe XLSX, XLS ou CSV (até 10 MB) com os cabeçalhos **Produto**, **Categoria**, **Preço Obramax**.
 2. Clique em **Pesquisar concorrentes**. Coqueiro, Liven Casa e Casa Forte são consultadas automaticamente. As consultas são realizadas linha a linha.
 3. Preços públicos encontrados com descrição correspondente são comparados à referência. Verde se abaixo; vermelho se acima. Confira marca, peso, unidade, condições e disponibilidade.
-4. Se o produto é ambíguo ou o preço não está disponível, clique nos links para conferir. Campeão, Leroy, Demacol e Só Reparos têm links de busca específicos do produto no Google, além do link oficial.
+4. Se o produto é ambíguo, a busca tenta termos mais curtos e mostra candidatos com o preço público anunciado (quando disponível), sem cor comparativa. Clique em **Conferir e usar preço** para validar manualmente, ou **Registrar alternativa** para registrar outra marca/especificação sem misturá-la ao comparativo direto. Se o preço não está disponível, clique nos links para conferir. Campeão, Leroy, Demacol e Só Reparos têm links de busca específicos do produto no Google, além do link oficial.
 5. Clique em **Informar preço conferido** após validar o produto, preço, loja e forma de pagamento. Valores manuais identificados não são sobrescritos pela pesquisa e podem ser removidos.
 6. Exporte CSV: preço, situação, produto, condição, URL, horário e candidatos. O app não possui persistência; exporte antes de fechar ou recarregar.
 
@@ -25,7 +25,17 @@ O arquivo `exemplo.csv` contém preços Obramax fictícios apenas para testar o 
 | Demacol | Acesso direto recusado (406). Links de busca e índice opcional. |
 | Só Reparos | Preço físico não validado. Links de busca e índice opcional; Liven Casa em coluna distinta. |
 
-Nenhum preço é simulado. Estoque local, frete e disponibilidade/preço específico na filial não são confirmados. O nome da planilha precisa corresponder aos termos do catálogo para preencher automaticamente o preço; candidatos não exatos exigem conferência. O sistema não contorna bloqueios ou reutiliza cookies de usuários. Uma resposta 401/403/406/429 suspende novas consultas da fonte por 15 minutos. Resultados de catálogo são armazenados em memória por 5 minutos; o sitemap Liven tem cache de 24 horas e a primeira consulta pode ser mais lenta. Observe os termos de cada fonte.
+Nenhum preço é simulado. Estoque local, frete e disponibilidade/preço específico na filial não são confirmados. O nome da planilha precisa corresponder aos termos normalizados do catálogo para preencher automaticamente o preço. A busca tenta até três expressões por catálogo, preserva medidas e peso na seleção de candidatos, evita conflitos de material e classe, e separa alternativas de marca identificadas; candidatos não exatos exigem conferência. Valores de alternativas confirmadas têm coluna própria no CSV. O sistema não contorna bloqueios ou reutiliza cookies de usuários. Uma resposta 401/403/406/429 suspende novas consultas da fonte por 15 minutos. Resultados de catálogo são armazenados em memória por 5 minutos; o sitemap Liven tem cache de 24 horas e a primeira consulta pode ser mais lenta. Observe os termos de cada fonte.
+
+## Validação com produtos de sacaria e blocos (30/12/2026)
+
+Consultas reais aos três catálogos públicos:
+- Argamassa para porcelanato 20kg: Coqueiro, Quartzolit cinza 20kg, R$ 19,90 anunciado. Candidato a conferir.
+- Cimento CP II 50kg Votoran / Campeão: Coqueiro, Ciplan CP-II 50kg (login exigido) e Universal CKG 50kg (R$ 31,79 anunciado, classe não confirmada); Casa Forte DF, Tocantins 50kg (sem preço). Alternativas, não são os produtos exatos.
+- Blocos de concreto 14x19x39 e 19x19x39: Coqueiro, produtos de vedação sem fundo; login para preço.
+- Cimento Votoran CP II 25kg, argamassa pronta para assentamento e revestimento Votoran 20kg e blocos cerâmicos 9x19x19 e 9x19x29: não encontrados nos três catálogos consultados.
+
+As pesquisas foram feitas no ambiente de desenvolvimento. O aplicativo não pode inventar preços, nem confirmar disponibilidade/preço das lojas físicas. Os demais concorrentes dependem da busca indexada opcional ou de uma fonte autorizada.
 
 ## Busca indexada opcional (SerpApi)
 

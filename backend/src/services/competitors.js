@@ -13,9 +13,10 @@ export const STORES = [
 const COQUEIRO = STORES[0].url;
 const normalize = text => String(text??'').normalize('NFD').replace(/\p{Diacritic}/gu,'').toLowerCase()
   .replace(/\b(cp|ac)[\s-]*(iii|ii|iv|i|v)\b/g,'$1$2')
-  .replace(/(\d)\s*(kg|mm|cm|ml|m2|m|lt|l|w|v)\b/g,'$1$2')
+  .replace(/(\d)\s*(kg|g|mm|cm|ml|m2|m|lt|l|w|v)\b/g,'$1$2')
   .replace(/(\d),(\d)/g,'$1.$2')
-  .match(/[a-z0-9]+(?:\.[0-9]+)?/g)?.filter(t=>!['de','da','do','das','dos','para','com','e','a','o'].includes(t))??[];
+  .replace(/\b(\d+(?:\.\d+)?)(?:\s*[x×]\s*(\d+(?:\.\d+)?))(?:\s*[x×]\s*(\d+(?:\.\d+)?))?/g,(_,a,b,c)=>[a,b,c].filter(x=>x!==undefined).map(Number).join('x'))
+  .match(/\d+(?:\.\d+)?(?:x\d+(?:\.\d+)?)+|\d+(?:\.\d+)?[a-z]+|[a-z0-9]+(?:\.[0-9]+)?/g)?.filter(t=>!['de','da','do','das','dos','para','com','e','a','o'].includes(t))??[];
 const canonical = s=>normalize(s).sort().join(' ');
 
 function urlFrom(href) {
@@ -52,16 +53,66 @@ export function parseCoqueiro(html) {
   return [...results.values()];
 }
 
+const families=['cimento','argamassa','bloco','rejunte','canaleta','tijolo','telha','tinta','impermeabilizante','areia','brita','massa','placa','perfil','tubo','parafuso'];
+const brands=['votoran','votorantim','campeao','ciplan','quartzolit','precon','ckg','csn','tocantins','itau','vedacit','viapol','sika','fortlev','tigre','amanco','bosch','makita','cortag'];
+const details=['ceramico','concreto','porcelanato','assentamento','revestimento','estrutural','vedacao','branco','branca','cinza','interno','externo','ac1','ac2','ac3'];
+const fold=s=>String(s??'').normalize('NFD').replace(/\p{Diacritic}/gu,'').toLowerCase();
+function dimensions(s){
+ return [...fold(s).replace(/(\d),(\d)/g,'$1.$2').matchAll(/\b(\d+(?:\.\d+)?)\s*[x×]\s*(\d+(?:\.\d+)?)(?:\s*[x×]\s*(\d+(?:\.\d+)?))?/g)].map(m=>m.slice(1,4).filter(x=>x!==undefined).map(Number).join('x'));
+}
+const quantities=words=>words.filter(w=>/^\d+(?:\.\d+)?(?:kg|g|ml|l|lt|mm|cm|m|m2)$/.test(w));
+const unique=xs=>[...new Set(xs)];
+function candidateRank(query,offer){
+ const qw=normalize(query),ow=normalize(offer.name);
+ const qset=new Set(qw),oset=new Set(ow);
+ const family=qw.find(w=>families.includes(w));
+ // Termos genéricos podem aparecer em acessórios (ex.: disco para porcelanato).
+ if(family&&ow.find(w=>families.includes(w))!==family)return null;
+ if(family&&ow.indexOf(family)>2)return null;
+ if(!family&&(!qw.length||!qw.every(w=>oset.has(w))))return null;
+ if(family==='cimento'&&ow.some(w=>['cer','ceramica','porcelanato','telha','tinta','cor','revestimento'].includes(w)))return null;
+ if(family==='bloco'&&ow.includes('espuma'))return null;
+ const wantedQty=quantities(qw),offeredQty=quantities(ow);
+ if(wantedQty.some(w=>!offeredQty.includes(w)))return null;
+ const wantedDim=dimensions(query),offeredDim=dimensions(offer.name);
+ if(wantedDim.some(w=>!offeredDim.includes(w)))return null;
+ // Nunca misturar materiais diferentes ou classificações explicitamente conflitantes.
+ for(const pair of [['ceramico','concreto'],['estrutural','vedacao'],['ac1','ac2','ac3'],['cpi','cpii','cpiii','cpiv','cpv'],['branco','cinza'],['branca','cinza']]){
+   const a=pair.find(w=>qset.has(w)),b=pair.find(w=>oset.has(w));
+   if(a&&b&&a!==b)return null;
+ }
+ // Aplicação declarada é obrigatória para argamassa e materiais especializados.
+ if(family==='argamassa'&&qw.filter(w=>['porcelanato','assentamento','revestimento','chapisco','refratario','impermeavel','polimerica'].includes(w)).some(w=>!oset.has(w)))return null;
+ if(family==='bloco'&&qw.filter(w=>['concreto','ceramico','estrutural','vedacao'].includes(w)).some(w=>!oset.has(w)))return null;
+ const missing=unique(qw.filter(w=>!oset.has(w)&&!/^\d+(?:x\d+)+$/.test(w)));
+ const allTerms=missing.length===0;
+ const requestedBrands=qw.filter(w=>brands.includes(w));
+ const missingBrand=requestedBrands.some(w=>!oset.has(w));
+ // Sem especificação de família, manter busca por todos os termos. Sem medida
+ // nem marca, só apresentar alternativas que contenham todos os termos.
+ if(!allTerms&&!wantedQty.length&&!wantedDim.length&&!requestedBrands.length)return null;
+ const overlap=qw.filter(w=>oset.has(w)).length;
+ if(!allTerms&&overlap<2)return null;
+ const score=overlap*10+(allTerms?50:0)-(missingBrand?30:0);
+ return {score,kind:missingBrand?'alternative':'review',reason:missingBrand?'Marca diferente ou não identificada; não é o mesmo SKU.':allTerms?'Descrição adicional no catálogo; confira todas as especificações.':'Descrição aproximada; confira marca, classe e aplicação.'};
+}
 export function matchOffer(query, offers) {
-  const exact=offers.filter(o=>canonical(o.name)===canonical(query));
-  if(exact.length===1) return exact[0];
-  const terms=normalize(query);
-  const possible=exact.length?exact:offers.filter(o=>{
-    const words=new Set(normalize(o.name));
-    return terms.length>0 && terms.every(t=>words.has(t));
-  });
-  if(possible.length) return {status:'review',price:null,candidates:possible.slice(0,5).map(({name,url,code})=>({name,url,code}))};
-  return {status:'not_found',price:null};
+ const exact=offers.filter(o=>canonical(o.name)===canonical(query));
+ if(exact.length===1)return exact[0];
+ const ranked=(exact.length?exact:offers).map(o=>({o,rank:candidateRank(query,o)})).filter(x=>x.rank).sort((a,b)=>b.rank.score-a.rank.score);
+ if(ranked.length)return {status:'review',price:null,candidates:ranked.slice(0,5).map(({o,rank})=>({name:o.name,url:o.url,code:o.code,price:o.price??null,status:o.status,condition:o.condition,kind:rank.kind,reason:rank.reason}))};
+ return {status:'not_found',price:null};
+}
+export function searchVariants(query){
+ const words=normalize(query);
+ const family=words.find(w=>families.includes(w));
+ const base=query.trim();
+ const qualifiers=words.filter(w=>details.includes(w)||brands.includes(w)||quantities([w]).length||/^cp(?:i|ii|iii|iv|v)$/.test(w));
+ const dims=dimensions(query);
+ // Preserva marca, aplicação, peso e dimensões antes de reduzir a consulta.
+ const focused=family?[family,...unique([...qualifiers,...dims])].join(' '):words.slice(0,5).join(' ');
+ const broad=family||words.slice(0,2).join(' ');
+ return unique([base.length<=50?base:focused,focused,broad].map(s=>s.trim()).filter(Boolean)).slice(0,3);
 }
 
 let cooldownUntil=0;
@@ -77,18 +128,22 @@ export async function researchCoqueiro(query, {fetchImpl=fetch, useCache=true}={
   if(useCache && now<cooldownUntil) return {status:'blocked',price:null,url:searchUrl,message:'Fonte temporariamente indisponível; novas consultas suspensas.',checkedAt:new Date().toISOString()};
   let quote;
   try {
-    const response=await fetchImpl(searchUrl,{headers:{accept:'text/html'},redirect:'error',signal:AbortSignal.timeout(15000)});
-    if([401,403,406,429].includes(response.status)){
-      if(useCache) cooldownUntil=now+15*60*1000;
-      return {status:'blocked',price:null,url:searchUrl,message:'Catálogo recusou a consulta (HTTP '+response.status+').',checkedAt:new Date().toISOString()};
+    const offers=new Map();
+    let match={status:'not_found',price:null};
+    for(const variant of searchVariants(query)){
+      const response=await fetchImpl(SEARCH+encodeURIComponent(variant.slice(0,50)),{headers:{accept:'text/html'},redirect:'error',signal:AbortSignal.timeout(12000)});
+      if([401,403,406,429].includes(response.status)){
+        if(useCache) cooldownUntil=Date.now()+15*60*1000;
+        return {status:'blocked',price:null,url:searchUrl,message:'Catálogo recusou a consulta (HTTP '+response.status+').',checkedAt:new Date().toISOString()};
+      }
+      if(!response.ok)throw new Error('HTTP '+response.status);
+      const html=await response.text();
+      if(!html.includes('container-mercadoria')&&!/nenhum produto|nenhuma mercadoria|nenhum resultado|não (foi|foram) encontrad/i.test(html))throw new Error('Estrutura do catálogo não reconhecida.');
+      for(const offer of parseCoqueiro(html))offers.set(offer.url,offer);
+      match=matchOffer(query,[...offers.values()]);
+      if(match.status!=='not_found'&&(!match.candidates||match.candidates.some(c=>c.kind!=='alternative')))break;
     }
-    if(!response.ok) throw new Error('HTTP '+response.status);
-    const html=await response.text();
-    if(!html.includes('container-mercadoria') && !/nenhum produto|nenhuma mercadoria|nenhum resultado|não (foi|foram) encontrad/i.test(html)){
-      throw new Error('Estrutura do catálogo não reconhecida.');
-    }
-    quote={...matchOffer(query,parseCoqueiro(html)),checkedAt:new Date().toISOString(),
-      condition:'Preço online à vista; frete, estoque e loja física não confirmados.'};
+    quote={...match,checkedAt:new Date().toISOString(),condition:'Preço online à vista; frete, estoque e loja física não confirmados.'};
     if(!quote.url) quote.url=searchUrl;
   } catch(error) {
     return {status:'error',price:null,url:searchUrl,message:error instanceof Error?error.message:'Falha de consulta',checkedAt:new Date().toISOString()};
@@ -167,13 +222,29 @@ async function researchLiven(query){
   const urls=await getLivenIndex();
   const slug=u=>decodeURIComponent(new URL(u).pathname.split('/').filter(Boolean).at(-1)||'');
   const exact=urls.filter(u=>canonical(slug(u))===canonical(query));
-  const wanted=normalize(query);
-  const possible=exact.length?exact:urls.filter(u=>{const w=new Set(normalize(slug(u)));return wanted.length>0&&wanted.every(t=>w.has(t));}).slice(0,5);
-  if(exact.length!==1){
-    return {status:possible.length?'review':'not_found',price:null,checkedAt,url:LIVEN,candidates:possible.slice(0,5).map(u=>({name:slug(u).replace(/-/g,' '),url:u}))};
+  if(exact.length===1){
+    const html=await (await getPublic(exact[0],{key:'liven'})).text();
+    const name=load(html)('h1').first().text().trim();
+    if(!name)return {status:'error',price:null,url:exact[0],checkedAt,message:'Página de produto não reconhecida.'};
+    const match=matchOffer(query,[parseLivenProduct(html,exact[0],name)]);
+    return {...match,checkedAt,url:match.url??exact[0]};
   }
-  const html=await (await getPublic(exact[0],{key:'liven'})).text();
-  return {...parseLivenProduct(html,exact[0],query),checkedAt};
+  const first=normalize(query).find(w=>families.includes(w))??normalize(query)[0];
+  const shortlist=matchOffer(query,urls.filter(u=>first&&normalize(slug(u)).includes(first)).map(u=>({name:slug(u).replace(/-/g,' '),url:u,price:null})));
+  if(shortlist.status==='not_found')return {...shortlist,checkedAt,url:LIVEN};
+  const candidates=shortlist.candidates??(shortlist.url?[shortlist]:[]);
+  // No máximo duas páginas de produto; o restante permanece como link.
+  const enriched=[];
+  for(const candidate of candidates.slice(0,2)){
+    const html=await (await getPublic(candidate.url,{key:'liven'})).text();
+    const $=load(html),name=$('h1').first().text().trim();
+    if(!name)continue;
+    const offer=parseLivenProduct(html,candidate.url,name);
+    enriched.push(offer);
+  }
+  const match=matchOffer(query,[...enriched,...candidates.slice(2)]);
+  return {...match,checkedAt,url:match.url??LIVEN};
+
  }catch(e){return {status:e.blocked?'blocked':'error',price:null,checkedAt,url:LIVEN,message:e.message};}
 }
 
@@ -189,9 +260,15 @@ export function parseCasaProducts(data){
 async function researchCasa(query){
  if(Date.now()<delayUntil.casaforte)return {status:'blocked',price:null,url:CASA,checkedAt:stamp()};
  try{
-  const url=CASA+'/wp-json/wc/store/v1/products?search='+encodeURIComponent(query)+'&per_page=20';
-  const r=await getPublic(url,{type:'application/json',key:'casaforte'});
-  const match=matchOffer(query,parseCasaProducts(await r.json()));
+  const offers=new Map();
+  let match={status:'not_found',price:null};
+  for(const variant of searchVariants(query)){
+    const url=CASA+'/wp-json/wc/store/v1/products?search='+encodeURIComponent(variant)+'&per_page=20';
+    const r=await getPublic(url,{type:'application/json',key:'casaforte',timeout:10000});
+    for(const offer of parseCasaProducts(await r.json()))offers.set(offer.url,offer);
+    match=matchOffer(query,[...offers.values()]);
+    if(match.status!=='not_found'&&(!match.candidates||match.candidates.some(c=>c.kind!=='alternative')))break;
+  }
   return {...match,checkedAt:stamp(),url:match.url??CASA};
  }catch(e){return {status:e.blocked?'blocked':'error',price:null,url:CASA,checkedAt:stamp(),message:e.message};}
 }
