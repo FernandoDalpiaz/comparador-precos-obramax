@@ -1,7 +1,8 @@
 import {useEffect,useMemo,useRef,useState} from 'react';
-import {ArrowRight,ArrowLeft,BarChart3,Check,CheckCircle2,ChevronDown,ClipboardList,Copy,Download,ExternalLink,FileSpreadsheet,FileUp,Search,Store as StoreIcon,Trash2,AlertCircle,LoaderCircle,Clock3} from 'lucide-react';
+import {ArrowRight,ArrowLeft,BarChart3,Check,CheckCircle2,ChevronDown,ClipboardList,Copy,Download,ExternalLink,FileSpreadsheet,FileUp,Search,Store as StoreIcon,Trash2,AlertCircle,LoaderCircle,Clock3,HelpCircle} from 'lucide-react';
 import {stores,entryKey,money,amount,searchLink,directLink,safeURL,makeEntry,counts,restore,exportCsv,storageKey,statusLabels} from './research';
 import type {Session,Product,StoreKey,Store,Draft,Status,Entry} from './research';
+import Tutorial, {shouldShowTutorial,tutorialKey} from './Tutorial';
 
 const api=import.meta.env.VITE_API_URL||'/api';
 const emptyDraft:Draft={price:'',url:'',note:''};
@@ -10,6 +11,8 @@ const dateLabel=(date:string)=>new Date(date).toLocaleString('pt-BR',{timeZone:'
 
 function App(){
  const [session,setSession]=useState<Session|null>(initial);
+ const [tutorialOpen,setTutorialOpen]=useState(shouldShowTutorial);
+ function dismissTutorial(){try{localStorage.setItem(tutorialKey,'seen');}catch{} setTutorialOpen(false);}
  const [notice,setNotice]=useState('');
  const [storageOK,setStorageOK]=useState(true);
  const [busy,setBusy]=useState(false);
@@ -105,16 +108,17 @@ function App(){
   const diff=base===null?null:(entry.price/base-1)*100;
   return <div className={'result-price '+(diff===null?'':entry.price<base!?'lower':entry.price>base!?'higher':'equal')}><strong>{money(entry.price)}</strong>{diff!==null&&<small>{diff>0?'+':''}{diff.toFixed(1).replace('.',',')}%</small>}</div>;
  };
- return <div className="app-shell">
+ return <>
+ <div className="app-shell" aria-hidden={tutorialOpen?true:undefined}>
   <aside className="sidebar">
-   <div className="brand"><div className="brand-mark"><BarChart3 size={24}/></div><div><b>COMPARADOR</b><small>Obramax Brasília SIA</small></div></div>
+   <div className="brand"><img className="brand-logo" src="/obramax-logo.svg" alt="Obramax — Atacado de Construção"/><div><b>Comparador de preços</b><small>Brasília SIA</small></div></div>
    <nav aria-label="Etapas da pesquisa">
     <div className="side-label">PESQUISA DE PREÇOS</div>
     <button className={'nav '+(phase==='import'||phase==='setup'?'active':'')} disabled={phase!=='import'} onClick={()=>{if(!session)fileRef.current?.click();}}><FileSpreadsheet size={18}/> Importar e configurar</button>
     <button className={'nav '+(phase==='research'?'active':'')} disabled={!session||session.phase==='setup'} onClick={()=>{setSession(s=>s?{...s,phase:'research',finishedAt:undefined}:s);resetFilters();}}><ClipboardList size={18}/> Coletar preços</button>
     <button className={'nav '+(phase==='results'?'active':'')} disabled={!session||!progress.total||progress.pending>0||session.phase==='setup'} onClick={finish}><BarChart3 size={18}/> Resultado final</button>
    </nav>
-   <div className="sidebar-bottom">{session&&<button className="clear-btn" onClick={clearSession}><Trash2 size={15}/> Apagar pesquisa / nova pesquisa</button>}<small>Versão 3.0 · Pesquisa assistida</small></div>
+   <div className="sidebar-bottom"><button id="tutorial-launch" className="help-btn" onClick={()=>setTutorialOpen(true)}><HelpCircle size={17}/> Como usar / Tutorial</button>{session&&<button className="clear-btn" onClick={clearSession}><Trash2 size={15}/> Apagar pesquisa / nova pesquisa</button>}<small>Versão 3.1 · Pesquisa assistida</small></div>
   </aside>
   <main className="main">
    <header className="topbar"><div><div className="eyebrow">OBRAMAX BRASÍLIA SIA</div><h1>{phase==='import'?'Importar planilha':phase==='setup'?'Configurar pesquisa':phase==='research'?'Coleta de preços':'Resultado da pesquisa'}</h1></div><span className="demo-pill"><span className="status-dot"/> Pesquisa manual</span></header>
@@ -170,13 +174,15 @@ function App(){
      <div className="panel-heading"><div><h2>Tabela comparativa de preços</h2><p>Finalizada em {session.finishedAt?dateLabel(session.finishedAt):'—'} · {session.fileName}</p></div><div className="actions"><button className="btn outline" onClick={()=>{setSession(s=>s?{...s,phase:'research',finishedAt:undefined}:s);resetFilters();setFilter('all');}}><ArrowLeft size={16}/> Revisar pesquisa</button><button className="btn primary" onClick={download}><Download size={17}/> Exportar CSV</button></div></div>
      <div className="filters"><label className="search"><Search size={16}/><input aria-label="Buscar produto na tabela" placeholder="Buscar produto..." value={query} onChange={e=>setQuery(e.target.value)}/></label><label className="select-wrap"><select aria-label="Categoria" value={category} onChange={e=>setCategory(e.target.value)}><option value="">Todas as categorias</option>{categories.map(c=><option key={c} value={c}>{c}</option>)}</select><ChevronDown size={15}/></label><label className="export-option"><input type="checkbox" checked={detailExport} onChange={e=>setDetailExport(e.target.checked)}/> Exportar com fontes e observações</label></div>
      <div className="legend"><span><i className="green-dot"/> Abaixo da Obramax</span><span><i className="red-dot"/> Acima da Obramax</span><span><i className="gray-dot"/> Igual, sem referência ou sem preço</span></div>
-     {categories.filter(c=>category===''||category===c).map(c=>{const products=session.products.filter(p=>p.category===c&&matches(p));return products.length?<div className="category-block" key={c}><div className="category-title"><span>{c}</span><small>{products.length} produtos</small></div><div className="table-scroll"><table className="results-table"><thead><tr><th>Produto</th><th>Obramax SIA</th>{selected.map(s=><th key={s.key}>{s.name}</th>)}</tr></thead><tbody>{products.map(p=><tr key={p.id}><td className="product-name">{p.name}</td><td><b>{money(p.obramax)}</b></td>{selected.map(s=>{const e=session.entries[entryKey(p.id,s.key)];return <td key={s.key}>{priceView(e,p.obramax)}{e?.url&&<a className="source-link" href={e.url} target="_blank" rel="noreferrer">Fonte <ExternalLink size={11}/></a>}{e?.note&&<small className="result-note">{e.note}</small>}</td>;})}</tr>)}</tbody></table></div></div>:null;})}
+     {categories.filter(c=>category===''||category===c).map(c=>{const products=session.products.filter(p=>p.category===c&&matches(p));return products.length?<div className="category-block" key={c}><div className="category-title"><span>{c}</span><small>{products.length} produtos</small></div><div className="table-scroll"><table className="results-table" style={{minWidth:Math.max(650,240+132*(selected.length+1))}}><thead><tr><th>Produto</th><th>Obramax SIA</th>{selected.map(s=><th key={s.key}>{s.name}</th>)}</tr></thead><tbody>{products.map(p=><tr key={p.id}><td className="product-name">{p.name}</td><td><b>{money(p.obramax)}</b></td>{selected.map(s=>{const e=session.entries[entryKey(p.id,s.key)];return <td key={s.key}>{priceView(e,p.obramax)}{e?.url&&<a className="source-link" href={e.url} target="_blank" rel="noreferrer">Fonte <ExternalLink size={11}/></a>}{e?.note&&<small className="result-note">{e.note}</small>}</td>;})}</tr>)}</tbody></table></div></div>:null;})}
      {!session.products.some(matches)&&<div className="empty">Nenhum produto corresponde aos filtros.</div>}
      <p className="footnote">Valores registrados pelo usuário. Confira marca, embalagem, região, disponibilidade e condição de pagamento. Ausências não são tratadas como zero. O CSV inclui todos os produtos, independentemente dos filtros visíveis.</p>
     </section>}
     <p className="footnote"><Clock3 size={13}/> Os dados da pesquisa permanecem neste navegador, sem uma base de dados dedicada. Exporte antes de apagar.</p>
    </>}
   </main>
- </div>;
+ </div>
+ {tutorialOpen&&<Tutorial onClose={dismissTutorial}/>}
+ </>;
 }
 export default App;

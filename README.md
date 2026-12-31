@@ -1,6 +1,12 @@
-# Comparador de Preços — Obramax Brasília SIA v3.0
+# Comparador de Preços — Obramax Brasília SIA v3.1
 
 Pesquisa de preços **assistida e manual**, com React/TypeScript/Vite + Node.js/Express. A aplicação não acessa automaticamente os sites concorrentes, não usa a SerpApi e não depende de proxies, APIs pagas ou credenciais das lojas.
+
+## Identidade visual e tutorial
+
+A interface usa azul-marinho (#002A5B) e laranja (#EF7F00) da Obramax. Os arquivos de logotipo e ícone são locais em `frontend/public`, extraídos do SVG original presente no HAR do site fornecido pelo usuário; nenhum dado de sessão do HAR foi incluído. Verde/vermelho permanecem indicadores de comparação. A aplicação é uma ferramenta de pesquisa, não uma reprodução da loja virtual oficial.
+
+Na primeira abertura após instalar esta versão, o tutorial em cinco etapas mostra como importar, escolher lojas, pesquisar, concluir e exportar. É possível navegar para trás, pular, fechar pelo X ou Escape. O menu **Como usar / Tutorial** reabre o guia a qualquer momento. A preferência de exibição é salva separadamente da pesquisa, sem apagar trabalho anterior. Em navegador com armazenamento desabilitado, o tutorial poderá aparecer novamente. Confirme com a empresa a autorização de uso da marca antes de publicar externamente.
 
 ## Fluxo
 
