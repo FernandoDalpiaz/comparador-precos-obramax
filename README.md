@@ -1,57 +1,32 @@
-# Comparador de Preços — Obramax Brasília SIA (v2.4)
+# Comparador de Preços — Obramax Brasília SIA v3.0
 
-React/TypeScript/Vite + Node.js/Express, no mesmo Web Service do Render. O preço Obramax continua sendo importado da planilha e nunca é substituído pela pesquisa de concorrentes.
+Pesquisa de preços **assistida e manual**, com React/TypeScript/Vite + Node.js/Express. A aplicação não acessa automaticamente os sites concorrentes, não usa a SerpApi e não depende de proxies, APIs pagas ou credenciais das lojas.
 
-## Uso
+## Fluxo
 
-1. Importe XLSX, XLS ou CSV (até 10 MB) com os cabeçalhos **Produto**, **Categoria**, **Preço Obramax**.
-2. Clique em **Pesquisar concorrentes**. Coqueiro, Liven Casa e Casa Forte são consultadas automaticamente. As consultas são realizadas linha a linha.
-3. Preços públicos encontrados com descrição correspondente são comparados à referência. Verde se abaixo; vermelho se acima. Confira marca, peso, unidade, condições e disponibilidade.
-4. Se o produto é ambíguo, a busca tenta termos mais curtos e mostra candidatos com o preço público anunciado (quando disponível), sem cor comparativa. Clique em **Conferir e usar preço** para validar manualmente, ou **Registrar alternativa** para registrar outra marca/especificação sem misturá-la ao comparativo direto. Se o preço não está disponível, clique nos links para conferir. Campeão, Leroy, Demacol e Só Reparos têm links de busca específicos do produto no Google, além do link oficial.
-5. Clique em **Informar preço conferido** após validar o produto, preço, loja e forma de pagamento. Valores manuais identificados não são sobrescritos pela pesquisa e podem ser removidos.
-6. Exporte CSV: preço, situação, produto, condição, URL, horário e candidatos. O app não possui persistência; exporte antes de fechar ou recarregar.
+1. Importe o Excel (XLSX/XLS) ou CSV de até 10 MB. Cabeçalhos: **Produto**, **Categoria**, **Preço Obramax**. A primeira aba do Excel é utilizada. O preço Obramax continua sendo a referência fornecida na planilha; valores ausentes ou inválidos ficam sem comparação.
+2. Escolha quais concorrentes pesquisar. Todas as sete opções são pré-selecionadas, mas podem ser desmarcadas. Liven Casa (e-commerce Grupo Só Reparos) é uma opção distinta da Só Reparos física.
+3. Clique em **Iniciar pesquisa**. A tela de coleta organiza os produtos por loja e permite filtrar categoria, descrição e situação. Cada produto tem:
+   - **Buscar produto**: abre uma busca do Google restrita ao domínio da loja, com termos de Brasília/DF (exceto Liven online).
+   - **Busca na loja / Site da loja**: abre a busca pública conhecida da Coqueiro ou o site da loja. Não há promessa de que outros sites aceitem URLs de busca direta.
+   - Botão para copiar a descrição.
+   - Campo do preço, botão **Salvar** (ou Enter), fonte e observação opcionais. Valide marca, modelo, unidade, condições comerciais, disponibilidade e região na página oficial antes de preencher.
+   - **Não encontrado**, **Sem preço**, **Não equivalente** encerram a consulta sem inventar preço. Todas as situações podem ser reabertas em Concluídos/Todos.
+4. Acompanhe o progresso por loja e no total. O botão **Finalizar pesquisa** fica habilitado somente quando todos os produtos das lojas escolhidas têm uma situação registrada.
+5. O resultado agrupa produtos por categoria, com uma coluna Obramax e uma coluna por cada concorrente selecionado. Verde = menor preço, vermelho = maior preço; iguais ou ausências permanecem neutros. Permite revisar a coleta e finalizar novamente.
+6. Exporte CSV compatível com Excel (separador ponto e vírgula, UTF-8 BOM). O modo simples traz as colunas de preços e situações sem preço; o modo detalhado inclui status, links informados, notas e horário. O arquivo exporta todos os produtos, mesmo com filtros ativos.
 
-O arquivo `exemplo.csv` contém preços Obramax fictícios apenas para testar o programa — substitua pelos valores reais.
+### Armazenamento e privacidade
 
-## Fontes e limitações
+A pesquisa atual, inclusive rascunhos, é salva no localStorage do navegador, no próprio domínio da aplicação, permitindo retomar após recarregar ou fechar a aba. Não há sincronização entre computadores ou usuários, banco de dados ou armazenamento persistente no servidor. A planilha é processada em memória pelo backend no momento da importação. Abrir outra aba do comparador e editar simultaneamente pode causar sobrescrita do rascunho local. Use uma aba de trabalho por vez; em computador compartilhado, exporte e clique em **Apagar pesquisa / nova pesquisa** ao terminar. Se o navegador impedir o armazenamento, a interface mostra um aviso. Não envie arquivos comerciais sem autorização/controle de acesso adequado.
 
-| Loja | Fonte |
-|---|---|
-| Lojas Coqueiro | Busca pública HTML; preço online à vista visível. Validado em ambiente de desenvolvimento. |
-| Liven Casa (Grupo Só Reparos) | Sitemap público de produtos e página do produto; preço Pix anunciado quando botão de compra disponível. Rejunte Acrílico 1kg Marfim Quartzolit retornou R$ 52,81 no teste de 30/12/2026. Não representa preço da filial física Só Reparos. |
-| Casa Forte DF | Catálogo público WooCommerce Store API; somente produtos de preço BRL positivo, compráveis, disponíveis e quantidade mínima 1. Cimento Todas as Obras Tocantins 50kg encontrado sem preço público. |
-| Campeão da Construção | Acesso direto recusado (403). Links de busca e índice opcional. |
-| Leroy Merlin | Acesso direto recusado (403). Links de busca e índice opcional. |
-| Demacol | Acesso direto recusado (406). Links de busca e índice opcional. |
-| Só Reparos | Preço físico não validado. Links de busca e índice opcional; Liven Casa em coluna distinta. |
+### Links de pesquisa
 
-Nenhum preço é simulado. Estoque local, frete e disponibilidade/preço específico na filial não são confirmados. O nome da planilha precisa corresponder aos termos normalizados do catálogo para preencher automaticamente o preço. A busca tenta até três expressões por catálogo, preserva medidas e peso na seleção de candidatos, evita conflitos de material e classe, e separa alternativas de marca identificadas; candidatos não exatos exigem conferência. Valores de alternativas confirmadas têm coluna própria no CSV. O sistema não contorna bloqueios ou reutiliza cookies de usuários. Uma resposta 401/403/406/429 suspende novas consultas da fonte por 15 minutos. Resultados de catálogo são armazenados em memória por 5 minutos; o sitemap Liven tem cache de 24 horas e a primeira consulta pode ser mais lenta. Observe os termos de cada fonte.
-
-## Validação com produtos de sacaria e blocos (30/12/2026)
-
-Consultas reais aos três catálogos públicos:
-- Argamassa para porcelanato 20kg: Coqueiro, Quartzolit cinza 20kg, R$ 19,90 anunciado. Candidato a conferir.
-- Cimento CP II 50kg Votoran / Campeão: Coqueiro, Ciplan CP-II 50kg (login exigido) e Universal CKG 50kg (R$ 31,79 anunciado, classe não confirmada); Casa Forte DF, Tocantins 50kg (sem preço). Alternativas, não são os produtos exatos.
-- Blocos de concreto 14x19x39 e 19x19x39: Coqueiro, produtos de vedação sem fundo; login para preço.
-- Cimento Votoran CP II 25kg, argamassa pronta para assentamento e revestimento Votoran 20kg e blocos cerâmicos 9x19x19 e 9x19x29: não encontrados nos três catálogos consultados.
-
-As pesquisas foram feitas no ambiente de desenvolvimento. O aplicativo não pode inventar preços, nem confirmar disponibilidade/preço das lojas físicas. Os demais concorrentes dependem da busca indexada opcional ou de uma fonte autorizada.
-
-## Busca indexada opcional (SerpApi)
-
-Sem configuração, os links de busca do Google funcionam normalmente e não há consumo de API.
-Se quiser fazer a busca complementar automaticamente:
-
-1. Crie uma conta em https://serpapi.com/ e consulte os limites e o plano vigente. Não é necessário contratar um plano pago para testar se a cota gratuita estiver disponível.
-2. Em Render > serviço existente > Environment, adicione variáveis **SERPAPI_KEY** (chave da conta SerpApi) e **SEARCH_ACCESS_CODE** (um código forte que você escolher, exclusivo para a função). Não coloque nenhuma chave no GitHub.
-3. Depois do deploy, marque **Buscar também fontes indexadas**, informe o código escolhido e execute a busca. Apenas descrições dos produtos e domínios são enviados ao serviço externo; o preço Obramax não é enviado.
-4. O índice fornece links e trechos de resultados, que podem conter preços antigos, diferentes embalagens ou valores de outras regiões. Nenhum valor indexado é considerado preço confirmado nem recebe a cor de comparação. Abra a fonte e informe o preço validado manualmente.
-
-Cada produto consome até quatro consultas no SerpApi (Campeão, Leroy, Demacol e Só Reparos), salvo cache. Com 250 buscas, seriam até 62 produtos com quatro buscas cada. O app limita localmente 50 chamadas por hora e 250 em 30 dias em memória, mas reiniciar a instância reinicia o contador; confira o limite real no painel do provedor e mantenha o plano sem cobrança automática caso queira evitar custos. Cache de resultados indexados: 24 horas. O acesso à função é protegido pelo código configurado, mas a aplicação geral continua sem login. A integração opcional foi testada com respostas simuladas, não com uma chave real.
+As páginas de pesquisa são abertas somente quando o usuário clica. Os links são pesquisas assistidas e não garantem um resultado de produto nem um preço específico de Brasília; selecione a região/unidade no site. Nenhum preço de terceiros é coletado automaticamente. O código dos conectores antigos permanece como referência e testes, mas as rotas automáticas respondem HTTP 410 e não executam nenhuma consulta.
 
 ## Publicação no Render
 
-Substitua os arquivos na raiz do GitHub mantendo frontend e backend. Faça commit, abra o serviço existente e selecione **Manual Deploy → Deploy latest commit**. Não precisa criar serviço novo.
+Substitua os arquivos na raiz do repositório GitHub (incluindo frontend e backend, sem node_modules). Faça commit e no serviço existente escolha **Manual Deploy → Deploy latest commit**. Não crie outro serviço.
 
 - Root Directory: vazio.
 - Build Command: `npm install --prefix backend && npm install --include=dev --prefix frontend && npm run build --prefix frontend`
@@ -59,17 +34,18 @@ Substitua os arquivos na raiz do GitHub mantendo frontend e backend. Faça commi
 - Health Check Path: `/api/health`
 - NODE_ENV: production
 
-Os testes reais foram feitos no ambiente de desenvolvimento, não no Render. O IP do Render pode receber respostas diferentes das lojas.
+As variáveis SERPAPI_KEY e SEARCH_ACCESS_CODE não são necessárias e podem ser removidas do Render. Nunca compartilhe a chave.
 
-## Testes
+## Testes e desenvolvimento
 
 Node.js 22+:
 ```sh
 npm install --prefix backend
 npm install --include=dev --prefix frontend
 npm test --prefix backend
+npm test --prefix frontend
 npm run build --prefix frontend
 npm start --prefix backend
 ```
 
-O antigo conector Obramax permanece no código, desativado. A aplicação não tem login nem persistência. Não envie dados comerciais confidenciais sem controle de acesso aprovado. Revise dependências, especialmente o leitor XLSX legado, antes de disponibilizar amplamente.
+O servidor Express entrega o frontend compilado no mesmo domínio. O arquivo exemplo.csv tem preços Obramax fictícios de teste. O leitor XLSX legado já usado pelo projeto permanece; antes de disponibilizar amplamente, revise dependências e controle de acesso.
